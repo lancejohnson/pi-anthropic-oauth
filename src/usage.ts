@@ -1,3 +1,6 @@
+import { rename, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import { USER_AGENT } from "./auth.js";
 
 const USAGE_PATH = "/api/oauth/usage";
@@ -246,4 +249,32 @@ function formatReset(value: string | undefined): string {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "";
   return ` It resets ${date.toISOString().replace("T", " ").replace(/:\d{2}\.\d{3}Z$/, " UTC")}.`;
+}
+
+const LIMIT_PREFIX = "anthropic-ratelimit-unified-";
+export const RATE_LIMIT_FILE = join(homedir(), ".pi", "agent", "anthropic-ratelimit.json");
+
+/**
+ * Every Claude reply states how much of the plan is used (anthropic-ratelimit-unified-*).
+ * Saved so Relay and quota-check can read usage without /api/oauth/usage, which
+ * Anthropic throttles to near zero per account.
+ */
+export async function saveRateLimitHeaders(
+  headers: Headers | undefined,
+  file = RATE_LIMIT_FILE,
+  now = Date.now(),
+): Promise<void> {
+  if (!headers || typeof headers.forEach !== "function") return;
+  const limits: Record<string, string> = {};
+  headers.forEach((value, key) => {
+    if (key.startsWith(LIMIT_PREFIX)) limits[key.slice(LIMIT_PREFIX.length)] = value;
+  });
+  if (Object.keys(limits).length === 0) return;
+  const tmp = `${file}.${process.pid}`;
+  try {
+    await writeFile(tmp, JSON.stringify({ at: new Date(now).toISOString(), limits }));
+    await rename(tmp, file);
+  } catch {
+    // Best effort: a missing usage meter must never break a reply.
+  }
 }

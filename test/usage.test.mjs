@@ -117,3 +117,26 @@ test("usage lookup fails closed when the endpoint is unavailable", async () => {
   );
   assert.equal(usage, undefined);
 });
+
+test("saveRateLimitHeaders keeps only the plan-usage headers", async () => {
+  const { saveRateLimitHeaders } = await import("../.test-dist/usage.js");
+  const { mkdtempSync, readFileSync, existsSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const file = join(mkdtempSync(join(tmpdir(), "rl-")), "rl.json");
+  await saveRateLimitHeaders(new Headers({ "content-type": "x" }), file);
+  assert.equal(existsSync(file), false);
+  await saveRateLimitHeaders(
+    new Headers({
+      "anthropic-ratelimit-unified-7d-utilization": "0.01",
+      "anthropic-ratelimit-unified-7d-reset": "1797379200",
+      "request-id": "r",
+    }),
+    file,
+    Date.UTC(2026, 11, 8),
+  );
+  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), {
+    at: "2026-12-08T00:00:00.000Z",
+    limits: { "7d-utilization": "0.01", "7d-reset": "1797379200" },
+  });
+});

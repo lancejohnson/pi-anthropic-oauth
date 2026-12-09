@@ -25,6 +25,7 @@ import {
   formatAnthropicUsageLimitError,
   getCachedAnthropicOAuthUsage,
   isRateLimitError,
+  saveRateLimitHeaders,
 } from "./usage.js";
 
 const REQUIRED_BETAS = [
@@ -230,6 +231,7 @@ export function streamAnthropicOAuth(
             signal: options?.signal,
           })
           .withResponse();
+      void saveRateLimitHeaders(httpResponse.headers);
 
       if (options?.onResponse) {
         try {
@@ -461,6 +463,8 @@ export function streamAnthropicOAuth(
       });
       stream.end();
     } catch (error) {
+      // A refusal (429) carries the same headers, and is when they matter most.
+      void saveRateLimitHeaders((error as { headers?: Headers } | null)?.headers);
       for (const block of output.content as Array<{
         index?: number;
         partialJson?: string;
